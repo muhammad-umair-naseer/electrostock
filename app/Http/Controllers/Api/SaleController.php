@@ -7,6 +7,7 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Inventory;
 use App\Models\Notification;
+use App\Models\Product;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -67,6 +68,15 @@ class SaleController extends Controller
                 'message' => 'You can only process sales for your assigned branch.',
             ], 403);
         }
+
+        // Use the price from the database, never the one sent by the browser
+        $prices = Product::whereIn('id', array_column($validated['items'], 'product_id'))
+            ->pluck('price', 'id');
+
+        foreach ($validated['items'] as &$item) {
+            $item['unit_price'] = (float) $prices[$item['product_id']];
+        }
+        unset($item);
 
         DB::beginTransaction();
         try {
