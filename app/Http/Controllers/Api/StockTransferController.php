@@ -107,10 +107,26 @@ class StockTransferController extends Controller
 
         DB::beginTransaction();
         try {
+            // Claim the transfer first so it can only be completed once
+            $claimed = StockTransfer::where('id', $transfer->id)
+                ->where('status', StockTransfer::STATUS_APPROVED)
+                ->update(['status' => StockTransfer::STATUS_COMPLETED]);
+
+            if ($claimed === 0) {
+                DB::rollBack();
+                return response()->json(['message' => 'Transfer was already completed.'], 422);
+            }
+
             // Deduct from source
-            Inventory::where('branch_id', $transfer->from_branch_id)
+            $deducted = Inventory::where('branch_id', $transfer->from_branch_id)
                 ->where('product_id', $transfer->product_id)
+                ->where('current_stock', '>=', $transfer->quantity)
                 ->decrement('current_stock', $transfer->quantity);
+
+            if ($deducted === 0) {
+                DB::rollBack();
+                return response()->json(['message' => 'Not enough stock at the source branch.'], 422);
+            }
 
             // Add to destination
             $destInventory = Inventory::firstOrCreate(
@@ -118,8 +134,6 @@ class StockTransferController extends Controller
                 ['current_stock' => 0, 'min_stock' => 5, 'max_stock' => 100]
             );
             $destInventory->increment('current_stock', $transfer->quantity);
-
-            $transfer->update(['status' => StockTransfer::STATUS_COMPLETED]);
 
             DB::commit();
             return response()->json(['message' => 'Transfer completed', 'transfer' => $transfer->fresh()]);
