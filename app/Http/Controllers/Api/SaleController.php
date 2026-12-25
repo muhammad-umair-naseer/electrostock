@@ -132,9 +132,17 @@ class SaleController extends Controller
                     'discount'   => $item['discount'] ?? 0,
                 ]);
 
-                Inventory::where('branch_id', $validated['branch_id'])
+                $updated = Inventory::where('branch_id', $validated['branch_id'])
                     ->where('product_id', $item['product_id'])
+                    ->where('current_stock', '>=', $item['quantity'])
                     ->decrement('current_stock', $item['quantity']);
+
+                if ($updated === 0) {
+                    DB::rollBack();
+                    return response()->json([
+                        'message' => 'Insufficient stock for one or more items. Another sale may have just taken it.',
+                    ], 422);
+                }
 
                 $inventory = Inventory::where('branch_id', $validated['branch_id'])
                     ->where('product_id', $item['product_id'])->first();
